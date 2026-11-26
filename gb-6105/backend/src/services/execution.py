@@ -6,9 +6,11 @@ from sqlalchemy import select, update
 from src.config.resources import engine
 from src.constants.job_state import JobState
 from src.domain import scenario
+from src.domain.corrections import parse_orders
 from src.models.cases import cases
 from src.models.runs import runs
 from src.services.audit import record
+from src.services.corrections import material_snapshot
 from src.utils.serial import content_digest
 
 logger = logging.getLogger(__name__)
@@ -23,7 +25,17 @@ def service_one():
         task = db.execute(statement).mappings().first()
         if task is None:
             return False
-        payload = db.scalar(select(cases.c.payload).where(cases.c.id == task["case_id"]))
+        snapshot = task.get("snapshot") or material_snapshot(db, task["case_id"])
+        payload = dict(snapshot.get("payload") or {})
+        # Preserve correction orders embedded in a test/legacy payload while
+        # also using the whole-order database snapshot.
+        embedded_orders = parse_orders(
+            payload.get("correction_orders", payload.get("corrections", []))
+        )
+        payload["correction_orders"] = [
+            *embedded_orders,
+            *(snapshot.get("correction_orders") or []),
+        ]
         try:
             result = scenario.run(payload, task["parameter"], db)
             output = {"status": JobState.DONE, "result": result, "digest": content_digest(result)}

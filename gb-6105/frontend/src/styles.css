@@ -96,6 +96,20 @@ td a[aria-current=true] { font-weight: 750; }
 .metrics div { border-top: .2rem solid var(--accent); background: var(--surface); padding: .78rem; min-width: 0; }
 .metrics dd { color: var(--accent); font: 700 1.55rem/1.25 var(--title-font); overflow-wrap: anywhere; }
 .evidence select { width: fit-content; max-width: 100%; }
+.material-rule { color: var(--muted); margin-bottom: .8rem; }
+.recheck-bar, .form-actions { display: flex; align-items: center; gap: .9rem; flex-wrap: wrap; margin: .4rem 0 .7rem; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .85rem; }
+.correction-form { display: grid; gap: .4rem; }
+.verdict { font-weight: 750; white-space: nowrap; }
+.verdict-valid { color: var(--accent); }
+.verdict-abnormal { color: var(--signal); }
+.verdict-none { color: var(--muted); }
+.raw-details { padding: 0; }
+.raw-details > summary { padding: .95rem clamp(.95rem, 2vw, 1.6rem); font-weight: 650; }
+.raw-details .panel { border: 0; padding-top: 0; }
+[data-testid=handover-material], [data-testid=current-material] { font-size: .86rem; }
+.dual-table thead th { text-align: center; position: static; }
+.dual-table tbody td:nth-child(2), .dual-table tbody td:nth-child(4) { white-space: nowrap; }
 .signature { border-left: .2rem solid var(--accent); padding-left: .85rem; }
 .signature p { margin: .35rem 0; overflow-wrap: anywhere; }
 @media (max-width: 1050px) {

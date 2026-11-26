@@ -3,7 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from src.config.resources import engine
 from src.constants.job_state import JobState
 from src.controllers.access import identity, reviewer
-from src.controllers.workbench import new_review
+from src.controllers.workbench import new_review, recheck_run
 from src.schemas.reviews import ReviewEntry, ReviewInput
 from src.schemas.runs import RunEntry
 from src.services import reviews, runs
@@ -22,6 +22,11 @@ def list_runs():
 def run_detail(run_id: int):
     with engine.connect() as db:
         return runs.get(db, run_id)
+
+
+@router.api_route("/{run_id}/recheck", methods=["GET", "POST"], dependencies=[Depends(identity)])
+def run_recheck(run_id: int):
+    return recheck_run(run_id)
 
 
 @router.get("/{run_id}/review", response_model=ReviewEntry | None, dependencies=[Depends(identity)])
@@ -43,6 +48,7 @@ def export(run_id: int):
         if run["status"] != JobState.DONE:
             raise HTTPException(409, "没有可导出的执行结果")
         run["review"] = reviews.get(db, run_id)
+        run["live_recheck"] = runs.recheck(db, run_id)
     return Response(canonical_json(run), media_type="application/json", headers={
         "Content-Disposition": f"attachment; filename=evidence-{run_id}.json",
     })

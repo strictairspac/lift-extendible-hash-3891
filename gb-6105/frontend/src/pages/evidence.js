@@ -19,6 +19,53 @@ function signature(review) {
     el("strong", {}, `已签署 · ${review.actor}`), el("p", {}, review.note), el("time", {}, time(review.created_at)));
 }
 
+function verdict(value) {
+  const normal = value || "—";
+  const tone = normal === "有效" ? "valid" : normal === "—" ? "none" : "abnormal";
+  return el("span", {class: `verdict verdict-${tone}`, "data-verdict": normal}, normal);
+}
+
+function probeRows(result) {
+  return (result?.rows || []).filter(row => row["类别"] === "检证请求");
+}
+
+function dualTable(rows) {
+  if (!rows.length) return empty("此批次没有点查项。");
+
+  const head = el("thead", {},
+    el("tr", {},
+      el("th", {rowspan: "2", scope: "col"}, "证书编号"),
+      el("th", {colspan: "2", scope: "colgroup", "data-testid": "handover-group"}, "交班结论 · 交班时已知"),
+      el("th", {colspan: "2", scope: "colgroup", "data-testid": "current-group"}, "重查结论 · 按现有材料重查")),
+    el("tr", {},
+      el("th", {scope: "col"}, "结论"),
+      el("th", {scope: "col"}, "采信材料"),
+      el("th", {scope: "col"}, "结论"),
+      el("th", {scope: "col"}, "采信材料")));
+
+  const body = el("tbody", {}, rows.map(row => {
+    const handoverVerdict = row["交班时结论"] || row["交班结论"] || row["结论"];
+    const currentVerdict = row["重查结论"] || row["当前结论"] || row["结论"];
+    const handoverMaterial = row["交班采信材料"] || row["交班材料"] || "原始材料（证书卷宗/开查快照）";
+    const currentMaterial = row["重查采信材料"] || row["重查材料"] || row["当前采信材料"] || "原始材料（证书卷宗/开查快照）";
+    return el("tr", {},
+      el("td", {}, el("strong", {"data-testid": "probe-code"}, row["项目"])),
+      el("td", {"data-testid": "handover-verdict"}, verdict(handoverVerdict)),
+      el("td", {"data-testid": "handover-material"}, handoverMaterial),
+      el("td", {"data-testid": "current-verdict"}, verdict(currentVerdict)),
+      el("td", {"data-testid": "current-material"}, currentMaterial));
+  }));
+
+  const tableNode = el("table", {class: "dual-table"}, head, body);
+  return el("div", {
+    class: "table-scroll",
+    tabindex: "0",
+    role: "region",
+    "aria-label": "两种结论及采信材料",
+    "data-testid": "dual-verdict-table",
+  }, tableNode);
+}
+
 export async function evidencePage(config, user, route) {
   const runs = (await api.runs()).filter(item => item.status === "done");
   const run = route.id ? await api.run(route.id) : runs[0];
@@ -27,6 +74,36 @@ export async function evidencePage(config, user, route) {
     el("a", {href: "#runs"}, config.modules[2]));
 
   const review = await api.review(run.id);
+  let recheckData = null;
+  let recheckLoadError = "";
+  try {
+    recheckData = await api.recheck(run.id);
+  } catch (error) {
+    recheckLoadError = error.message;
+  }
+
+  const initialRows = probeRows(recheckData?.recheck || run.result);
+  const dualHost = el("div", {"data-testid": "dual-host"}, dualTable(initialRows));
+  const recheckStatus = el("p", {role: "status", "data-testid": "recheck-status"},
+    recheckLoadError ? `自动重查暂不可用：${recheckLoadError}` : "页面载入时已按现有材料重查。");
+  const recheckButton = el("button", {
+    type: "button",
+    "data-testid": "run-recheck",
+    onclick: async () => {
+      recheckButton.disabled = true;
+      recheckStatus.textContent = "正在按现有材料重查…";
+      try {
+        recheckData = await api.recheck(run.id);
+        dualHost.replaceChildren(dualTable(probeRows(recheckData.recheck)));
+        recheckStatus.textContent = `已于 ${time(recheckData.checked_at)} 按现有材料完成重查。`;
+      } catch (error) {
+        recheckStatus.textContent = error.message;
+      } finally {
+        recheckButton.disabled = false;
+      }
+    },
+  }, "按现有材料重查");
+
   const issue = errorText();
   const button = el("button", {type: "button", onclick: async () => {
     button.disabled = true;
@@ -52,6 +129,12 @@ export async function evidencePage(config, user, route) {
       el("details", {}, el("summary", {}, "证据摘要"), el("code", {}, run.digest))),
     el("dl", {class: "metrics"}, Object.entries(run.result.metrics).map(([label, value]) =>
       el("div", {}, el("dt", {}, label), el("dd", {}, cell(value))))),
-    section("业务结果明细", run.result.rows.length ? resultTable(run.result.rows) : empty("此批次无明细。")),
+    section("同一天的两种结论",
+      el("p", {class: "material-rule"}, "交班时已知的结论来自开查整批时锁定的原材料；按现有材料重查会读取当前全部更正单。乱序入库时，早签更正单补齐未覆盖日期，重叠日期以晚签更正单为准。"),
+      el("div", {class: "recheck-bar"}, recheckButton, el("a", {href: "#corrections"}, "查看/登记更正单/补单")),
+      recheckStatus,
+      dualHost),
+    section("业务结果明细（含哈希桶追踪）",
+      run.result.rows.length ? resultTable(run.result.rows) : empty("此批次无明细。")),
     section("复核签署", signing));
 }

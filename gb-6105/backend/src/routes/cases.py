@@ -1,8 +1,8 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 
 from src.config.resources import engine
 from src.controllers.access import identity, operator
-from src.controllers.workbench import new_case, new_run
+from src.controllers.workbench import inspect_case as inspect_case_now, new_case, new_run
 from src.schemas.cases import CaseEntry, CaseInput
 from src.schemas.runs import RunEntry, RunInput
 from src.services import cases
@@ -20,6 +20,13 @@ def list_cases():
 def case_detail(case_id: int):
     with engine.connect() as db:
         return cases.get(db, case_id)
+
+
+@router.api_route("/{case_id}/inspect", methods=["GET", "POST"], dependencies=[Depends(identity)])
+@router.api_route("/{case_id}/recheck", methods=["GET", "POST"], dependencies=[Depends(identity)])
+def case_inspect(case_id: int, parameter: int | None = Query(default=None, ge=1, le=16), payload: dict | None = None):
+    body_parameter = (payload or {}).get("parameter") if isinstance(payload, dict) else None
+    return inspect_case_now(case_id, parameter or body_parameter)
 
 
 @router.post("", response_model=CaseEntry, status_code=201)
